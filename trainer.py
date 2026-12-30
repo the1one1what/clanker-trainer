@@ -25,8 +25,16 @@ CHASSIS = RobotProfile(name="main_chassis", radius_cells=1, max_step_cost=50.0)
 SUB_UNIT = RobotProfile(name="under_door_sub_unit", radius_cells=0, max_step_cost=20.0)
 
 
+def clear_zone(grid, cx: int, cy: int, radius: int):
+    size = len(grid)
+    for y in range(cy - radius, cy + radius + 1):
+        for x in range(cx - radius, cx + radius + 1):
+            if 0 < x < size - 1 and 0 < y < size - 1:
+                grid[y][x] = FREE
+
+
 def generate_house(level: int, rng: random.Random):
-    size = min(14 + level * 2, 34)
+    size = max(18, min(14 + level * 2, 34))
     grid = [[FREE for _ in range(size)] for _ in range(size)]
 
     for i in range(size):
@@ -34,14 +42,14 @@ def generate_house(level: int, rng: random.Random):
         grid[i][0] = grid[i][size - 1] = WALL
 
     wall_x = size // 2
-    door_y = rng.randint(3, size - 4)
+    door_y = rng.randint(4, size - 5)
     for y in range(1, size - 1):
         if y == door_y:
             grid[y][wall_x] = DOOR_TIGHT if level >= 2 else FREE
         else:
             grid[y][wall_x] = WALL
 
-    blocks = min(4 + level * 3, (size * size) // 8)
+    blocks = min(4 + level * 2, (size * size) // 12)
     for _ in range(blocks):
         bx = rng.randint(2, size - 3)
         by = rng.randint(2, size - 3)
@@ -55,15 +63,20 @@ def generate_house(level: int, rng: random.Random):
         if grid[hy][hx] == FREE:
             grid[hy][hx] = HEAT_ZONE
 
-    start = (1, 1)
-    goal = (size - 2, size - 2)
-    grid[start[1]][start[0]] = FREE
-    grid[goal[1]][goal[0]] = FREE
+    start = (2, 2)
+    goal = (size - 3, size - 3)
+    clear_zone(grid, start[0], start[1], 1)
+    clear_zone(grid, goal[0], goal[1], 1)
 
-    dyn_count = min(level, 6)
+    # Keep a small landing pad on both sides of the doorway so the chassis can align
+    for dx in (-1, 1):
+        if 0 < wall_x + dx < size - 1:
+            clear_zone(grid, wall_x + dx, door_y, 1)
+
+    dyn_count = min(level, 4)
     for _ in range(dyn_count):
-        dx = rng.randint(wall_x + 1, size - 2)
-        dy = rng.randint(2, size - 2)
+        dx = rng.randint(wall_x + 2, size - 3)
+        dy = rng.randint(2, size - 3)
         if (dx, dy) != goal and grid[dy][dx] == FREE:
             grid[dy][dx] = DYNAMIC
 
@@ -112,7 +125,9 @@ def astar(grid, start, goal, profile: RobotProfile, allow_tight_door: bool):
         cx, cy = current
         for dx, dy, move_cost in neighbors:
             nx, ny = cx + dx, cy + dy
-            if not has_clearance(grid, nx, ny, profile.radius_cells, allow_tight_door):
+            if (nx, ny) != goal and not has_clearance(
+                grid, nx, ny, profile.radius_cells, allow_tight_door
+            ):
                 continue
 
             cell = grid[ny][nx]
